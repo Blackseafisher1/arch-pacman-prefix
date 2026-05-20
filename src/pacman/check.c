@@ -26,12 +26,12 @@
 #include "conf.h"
 #include "util.h"
 
-static int check_file_exists(const char *pkgname, char *filepath, size_t rootlen,
-		struct stat *st)
+static int check_file_exists(const char *pkgname, const char *filepath,
+		const char *relpath, struct stat *st)
 {
 	/* use lstat to prevent errors from symlinks */
 	if(llstat(filepath, st) != 0) {
-		if(alpm_option_match_noextract(config->handle, filepath + rootlen) == 0) {
+		if(alpm_option_match_noextract(config->handle, relpath) == 0) {
 			/* NoExtract */
 			return -1;
 		} else {
@@ -238,19 +238,15 @@ int check_pkg_fast(alpm_pkg_t *pkg)
 {
 	const char *root, *pkgname;
 	size_t errors = 0;
-	size_t rootlen;
 	char filepath[PATH_MAX];
 	alpm_filelist_t *filelist;
 	size_t i;
 
 	root = alpm_option_get_root(config->handle);
-	rootlen = strlen(root);
-	if(rootlen + 1 > PATH_MAX) {
-		/* we are in trouble here */
-		pm_printf(ALPM_LOG_ERROR, _("path too long: %s%s\n"), root, "");
-		return 1;
-	}
-	strcpy(filepath, root);
+	const char *prefix = alpm_pkg_get_prefix(pkg);
+	const char *base = prefix ? prefix : root;
+	size_t baselen = strlen(base);
+	int has_slash = (baselen > 0 && base[baselen - 1] == '/');
 
 	pkgname = alpm_pkg_get_name(pkg);
 	filelist = alpm_pkg_get_files(pkg);
@@ -259,17 +255,18 @@ int check_pkg_fast(alpm_pkg_t *pkg)
 		struct stat st;
 		int exists;
 		const char *path = file->name;
-		size_t plen = strlen(path);
 
-		if(rootlen + 1 + plen > PATH_MAX) {
-			pm_printf(ALPM_LOG_WARNING, _("path too long: %s%s\n"), root, path);
+		int flen = snprintf(filepath, PATH_MAX, "%s%s%s",
+				base, has_slash ? "" : "/", path);
+		if(flen < 0 || (size_t)flen >= PATH_MAX) {
+			pm_printf(ALPM_LOG_WARNING, _("path too long: %s%s%s\n"),
+					base, has_slash ? "" : "/", path);
 			continue;
 		}
-		strcpy(filepath + rootlen, path);
 
-		exists = check_file_exists(pkgname, filepath, rootlen, &st);
+		exists = check_file_exists(pkgname, filepath, path, &st);
 		if(exists == 0) {
-			int expect_dir = path[plen - 1] == '/' ? 1 : 0;
+			int expect_dir = path[strlen(path) - 1] == '/' ? 1 : 0;
 			int is_dir = S_ISDIR(st.st_mode) ? 1 : 0;
 			if(expect_dir != is_dir) {
 				pm_printf(ALPM_LOG_WARNING, _("%s: %s (File type mismatch)\n"),
@@ -296,19 +293,16 @@ int check_pkg_full(alpm_pkg_t *pkg)
 {
 	const char *root, *pkgname;
 	size_t errors = 0;
-	size_t rootlen;
 	struct archive *mtree;
 	struct archive_entry *entry = NULL;
 	size_t file_count = 0;
 	const alpm_list_t *lp;
 
 	root = alpm_option_get_root(config->handle);
-	rootlen = strlen(root);
-	if(rootlen + 1 > PATH_MAX) {
-		/* we are in trouble here */
-		pm_printf(ALPM_LOG_ERROR, _("path too long: %s%s\n"), root, "");
-		return 1;
-	}
+	const char *prefix = alpm_pkg_get_prefix(pkg);
+	const char *base = prefix ? prefix : root;
+	size_t baselen = strlen(base);
+	int has_slash = (baselen > 0 && base[baselen - 1] == '/');
 
 	pkgname = alpm_pkg_get_name(pkg);
 	mtree = alpm_pkg_mtree_open(pkg);
@@ -358,16 +352,18 @@ int check_pkg_full(alpm_pkg_t *pkg)
 				continue;
 			}
 		} else {
-			filepath_len = snprintf(filepath, PATH_MAX, "%s%s", root, path);
+			filepath_len = snprintf(filepath, PATH_MAX, "%s%s%s",
+					base, has_slash ? "" : "/", path);
 			if(filepath_len >= PATH_MAX) {
-				pm_printf(ALPM_LOG_WARNING, _("path too long: %s%s\n"), root, path);
+				pm_printf(ALPM_LOG_WARNING, _("path too long: %s%s%s\n"),
+						base, has_slash ? "" : "/", path);
 				continue;
 			}
 		}
 
 		file_count++;
 
-		exists = check_file_exists(pkgname, filepath, rootlen, &st);
+		exists = check_file_exists(pkgname, filepath, path, &st);
 		if(exists == 1) {
 			errors++;
 			continue;
@@ -379,7 +375,8 @@ int check_pkg_full(alpm_pkg_t *pkg)
 		type = archive_entry_filetype(entry);
 
 		if(type != AE_IFDIR && type != AE_IFREG && type != AE_IFLNK) {
-			pm_printf(ALPM_LOG_WARNING, _("file type not recognized: %s%s\n"), root, path);
+			pm_printf(ALPM_LOG_WARNING, _("file type not recognized: %s%s%s\n"),
+					base, has_slash ? "" : "/", path);
 			continue;
 		}
 
