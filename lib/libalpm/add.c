@@ -47,6 +47,8 @@
 #include "remove.h"
 #include "handle.h"
 
+static int _alpm_create_prefix_symlinks(alpm_handle_t *handle, alpm_pkg_t *pkg);
+
 int SYMEXPORT alpm_add_pkg(alpm_handle_t *handle, alpm_pkg_t *pkg)
 {
 	const char *pkgname, *pkgver;
@@ -687,9 +689,103 @@ static int commit_single_pkg(alpm_handle_t *handle, alpm_pkg_t *newpkg,
 		free(scriptlet);
 	}
 
+	/* create prefix symlinks for PATH discovery */
+	if(newpkg->prefix && !(trans->flags & ALPM_TRANS_FLAG_NOSCRIPTLET)) {
+		_alpm_create_prefix_symlinks(handle, newpkg);
+	}
+
 	event.type = ALPM_EVENT_PACKAGE_OPERATION_DONE;
 	EVENT(handle, &event);
 
+	return ret;
+}
+
+static int _alpm_create_prefix_symlinks(alpm_handle_t *handle, alpm_pkg_t *pkg)
+{
+	const char *prefix = pkg->prefix;
+	alpm_filelist_t *files = alpm_pkg_get_files(pkg);
+	size_t i;
+	int ret = 0;
+
+	/* 1. File symlinks to /usr/local/ for PATH discovery */
+	for(i = 0; i < files->count; i++) {
+		const char *relpath = files->files[i].name;
+		size_t len = strlen(relpath);
+		if(len == 0 || relpath[len - 1] == '/')
+			continue;
+
+		/* Strip leading usr/ so usr/bin/foo -> /usr/local/bin/foo */
+		const char *local_rel = relpath;
+		if(strncmp(local_rel, "usr/", 4) == 0) {
+			local_rel += 4;
+		}
+
+		char srcpath[PATH_MAX], localpath[PATH_MAX], parent[PATH_MAX];
+		snprintf(srcpath, PATH_MAX, "%s/%s", prefix, relpath);
+		snprintf(localpath, PATH_MAX, "/usr/local/%s", local_rel);
+		size_t plen = strlen(localpath);
+		memcpy(parent, localpath, plen);
+		char *slash = strrchr(parent, '/');
+		if(slash) {
+			*slash = '\0';
+			_alpm_makepath(parent);
+		}
+		if(symlink(srcpath, localpath) != 0 && errno != EEXIST) {
+			_alpm_log(handle, ALPM_LOG_WARNING,
+					_("could not create symlink %s -> %s (%s)\n"),
+					localpath, srcpath, strerror(errno));
+		}
+
+		/* Also symlink at original path for hardcoded launchers (e.g. desktop files) */
+		char origpath[PATH_MAX];
+		snprintf(origpath, PATH_MAX, "/%s", relpath);
+		struct stat st;
+		if(lstat(origpath, &st) != 0) {
+			size_t olen = strlen(origpath);
+			memcpy(parent, origpath, olen);
+			slash = strrchr(parent, '/');
+			if(slash) {
+				*slash = '\0';
+				_alpm_makepath(parent);
+			}
+			if(symlink(srcpath, origpath) != 0 && errno != EEXIST) {
+				_alpm_log(handle, ALPM_LOG_WARNING,
+						_("could not create symlink %s -> %s (%s)\n"),
+						origpath, srcpath, strerror(errno));
+			}
+		} else if(!S_ISLNK(st.st_mode)) {
+			_alpm_log(handle, ALPM_LOG_WARNING,
+					_("cannot symlink '%s': real file exists, not overwriting\n"),
+					origpath);
+		}
+	}
+
+	/* 2. Dir symlinks for hardcoded paths (usr/lib/<name>, usr/share/<name>, etc/<name>) */
+	static const char *check_dirs[] = {"usr/lib/", "usr/share/", "etc/", NULL};
+	for(const char **dir = check_dirs; *dir; dir++) {
+		char pkgdir[PATH_MAX];
+		snprintf(pkgdir, PATH_MAX, "%s%s/", *dir, pkg->name);
+		if(alpm_filelist_contains(files, pkgdir)) {
+			char dst[PATH_MAX], src[PATH_MAX];
+			snprintf(src, PATH_MAX, "%s/%s%s", prefix, *dir, pkg->name);
+			snprintf(dst, PATH_MAX, "/%s%s", *dir, pkg->name);
+			struct stat st;
+			if(lstat(dst, &st) == 0) {
+				if(!S_ISLNK(st.st_mode)) {
+					_alpm_log(handle, ALPM_LOG_WARNING,
+							_("cannot symlink '%s': real file exists, not overwriting\n"),
+							dst);
+					continue;
+				}
+				unlink(dst);
+			}
+			if(symlink(src, dst) != 0) {
+				_alpm_log(handle, ALPM_LOG_WARNING,
+						_("could not create symlink %s -> %s (%s)\n"),
+						dst, src, strerror(errno));
+			}
+		}
+	}
 	return ret;
 }
 

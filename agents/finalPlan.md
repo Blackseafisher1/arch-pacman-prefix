@@ -412,7 +412,7 @@ snprintf(line, needed, "%s%s%s %s", base, slash ? "" : "/", backup->name, value)
 for(i = packages; i && (!found || is_dir); i = alpm_list_next(i)) {
     alpm_pkg_t *pkg = i->data;
     const char *pkg_prefix = alpm_pkg_get_prefix(pkg);
-    
+
     if(!pkg_prefix) {
         /* Fast path: compare against root */
         if(strncmp(rpath, root, rootlen) != 0) continue;
@@ -423,7 +423,7 @@ for(i = packages; i && (!found || is_dir); i = alpm_list_next(i)) {
         }
         continue;
     }
-    
+
     /* Slow path: compare against prefix */
     size_t plen = strlen(pkg_prefix);
     if(strncmp(rpath, pkg_prefix, plen) != 0) continue;

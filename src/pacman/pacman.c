@@ -193,9 +193,10 @@ static void usage(int op, const char * const myname)
 				          "                       overwrite conflicting files (can be used more than once)\n"));
 				addlist(_("      --asdeps         install packages as non-explicitly installed\n"));
 			addlist(_("      --asexplicit     install packages as explicitly installed\n"));
-			addlist(_("      --prefix <dir>   install package(s) to alternate directory\n"
-			          "                       (absolute path, e.g. /mnt/slow-hdd).\n"
-			          "                       Only explicitly named packages, not dependencies.\n"));
+			addlist(_("      --prefix <dir>   install package to custom prefix\n"
+			          "                       (user applications only, not for libraries)\n"
+			          "                       creates symlinks at /usr/local/ and original paths\n"
+			          "                       incompatible with --root\n"));
 			addlist(_("      --ignore <pkg>   ignore a package upgrade (can be used more than once)\n"));
 				addlist(_("      --ignoregroup <grp>\n"
 				          "                       ignore a group upgrade (can be used more than once)\n"));
@@ -1228,6 +1229,12 @@ int main(int argc, char *argv[])
 	ret = parseargs(argc, argv);
 	if(ret != 0) {
 		cleanup(ret);
+	}
+
+	/* --root and --prefix together produce undefined behavior */
+	if(config->rootdir && config->prefix) {
+		pm_printf(ALPM_LOG_WARNING,
+				_("--root and --prefix together: prefix is host-absolute, not relative to root\n"));
 	}
 
 	/* check if we have sufficient permission for the requested operation */

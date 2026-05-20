@@ -1,3 +1,141 @@
+pacman with --prefix support (per-package install prefix)
+=========================================================
+
+Why this exists:
+  Windows lets you install every application to a different drive — C: for
+  one app, D: for another, E:\external for a third. Arch Linux (and most
+  Linux distros) never had this. Everything must go under /, which means
+  everything on one drive. You choose: fast expensive NVMe with limited
+  space, or slow cheap HDD with plenty of space. Not both.
+
+  With --prefix, you can install Firefox to a slow HDD, keep your games
+  on a separate gaming drive, your IDEs on a third, and your OS + libraries
+  on the fast NVMe. Shared libraries stay on the fast drive (only app files
+  go to the prefix). The symlink layer ensures everything works — binaries
+  are found, libraries are linked, desktop entries appear in menus.
+
+  Core use case: "I have two NVMe drives — one with DRAM cache (fast)
+  for the OS, one without (slower but bigger) for programs. Or an NVMe
+  for the system and an HDD for bulk storage. Or a small SSD for the OS
+  and a large SSD for games and IDEs. I want each app to live on whatever
+  drive makes sense, all managed by one package manager."
+
+Why not Flatpak/AppImage/Snap?
+  Flatpak and Snap install apps to custom locations too — but they bundle
+  their own dependencies. You end up with duplicate copies of the same
+  libraries on every drive. AppImages are standalone and don't integrate
+  with the package manager — no automatic updates, no dependency resolution,
+  no removal tracking.
+
+  This approach uses the native pacman you already have. Same dependency
+  resolution, same updates (pacman -Syu works), same removal (pacman -R),
+  same caching, same signing. The only difference is where files land on
+  disk. Libraries stay on the main drive where they belong. Only the app
+  files go to the target drive. No containers, no bundling, no extra tools.
+
+Usage:
+  sudo pacman -S chromium --prefix /mnt/slow-hdd
+  sudo pacman -U package.pkg.tar.zst --prefix /home/user/apps
+
+Architecture:
+  - Files extracted to <prefix>/ (e.g. /mnt/slow-hdd/usr/bin/chromium)
+  - Symlinks created at original paths (/usr/bin/chromium -> <prefix>/...)
+  - Symlinks at /usr/local/ for PATH-based discovery
+  - Prefix stored per-package in local database (%PREFIX%)
+  - Upgrades (pacman -Syu) auto-inherit existing prefix
+  - Removal (pacman -R) cleans up files AND symlinks
+  - Dependencies install to root (shared libs stay on fast storage)
+  - Only explicitly named packages get the prefix, not dependencies
+
+Desktop integration:
+  Symlinks at original paths (/usr/share/applications/, /usr/share/icons/,
+  /usr/lib/<name>/, etc.) mean DEs, file managers, and linkers find
+  everything via standard paths. No LD_LIBRARY_PATH or XDG_DATA_DIRS
+  manipulation needed in most cases.
+
+Known limitations:
+  - Not for libraries or core system packages
+  - --root and --prefix together: prefix is host-absolute, not chroot-relative
+  - Cache updates (update-desktop-database, gtk-update-icon-cache) may need
+    manual run for immediate icon/MIME registration
+  - Post-install scriptlets run at root, not prefix (rarely matters for
+    user applications)
+  - Reboot or relogin may be needed for icons to appear in menus
+
+Changes compared to stock pacman: 15 files modified, ~500 lines added.
+Built on top of pacman 7.1.0.
+
+This feature was implemented by an AI agent (Anomaly's OpenCode /
+deepseek-v4-flash) under human direction, with rigorous review and
+real-world testing:
+  - Verified by pacman's own pactest framework (sync install, removal,
+    DB integrity, no regressions)
+  - Tested as the primary package manager on a live Arch system
+    (CachyOS) by a human user
+  - Build is clean with zero warnings
+  - All supporting docs in agents/ were also written by AI
+
+The code, tests, and all files in this repository are the combined
+work of human and AI. This transparency note is part of that.
+
+⚠️  Not recommended as your daily driver (yet)
+
+Two ways to use this:
+
+1. As a separate binary (recommended for now)
+   Build and keep it alongside your system pacman. The forks's pacman
+   binary at build/pacman is fully functional and uses the same config,
+   cache, and database as your system pacman. Normal pacman (from your
+   distro) and this fork can coexist — they share /var/lib/pacman/ and
+   /var/cache/pacman/pkg/ without issues. Use this fork only when you
+   need --prefix. Use your system pacman for everything else.
+
+   This is the safe approach. Your system pacman is untouched.
+
+2. As your only pacman (replace system pacman)
+   sudo ninja -C build install
+
+   Then every pacman call (including -Syu) runs the fork. Normal
+   operations work identically to stock pacman — --prefix only activates
+   when explicitly passed. The only visible difference is the %PREFIX%
+   key in the local database (which stock pacman warns about but ignores).
+
+   This is useful for testing but not yet recommended for production
+   systems. The code has been tested on a live Arch system and passes
+   all pactest regressions, but it has not been battle-tested at scale.
+
+   If you do use it as your primary pacman, you can revert by
+   reinstalling the official pacman package from your distro repos.
+
+Who should NOT use this:
+  - Users who just want to install packages normally (stock pacman is
+    identical when --prefix is not used)
+  - Anyone who is not comfortable reverting their package manager
+  - Production or mission-critical systems
+
+Who might want to try it:
+  - Users with multiple drives who need cross-drive package installs
+  - Developers or power users who understand the risks
+  - Anyone willing to test and report issues
+
+Full design documentation: agents/prefix-report.md
+Implementation plan:        agents/finalPlan.md
+Remaining work items:       agents/todo.md
+
+The agents/ directory contains the complete design history:
+  plan.md              — original specification and requirements
+  improvements.md       — second-pass review catching edge cases
+  newImp.md            — symlink integration proposal
+  finalPlan.md         — implementation-ready plan with every change mapped
+  prefix-report.md     — final documentation of what was built and why
+  todo.md              — verified work items and edge case analysis
+
+These documents were produced by the AI agent during implementation and
+are kept for full transparency. Anyone reviewing the code can trace every
+design decision back to these documents. If something seems wrong, the
+paper trail shows whether it was considered, dismissed, or simply missed.
+
+
 ALPM library overview & internals
 =================================
 

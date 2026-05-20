@@ -673,6 +673,39 @@ static int remove_package_files(alpm_handle_t *handle,
 				pkg_count, targ_count);
 	}
 
+	/* clean up prefix symlinks */
+	if(oldpkg->prefix) {
+		alpm_filelist_t *fl = alpm_pkg_get_files(oldpkg);
+		size_t j;
+		for(j = 0; j < fl->count; j++) {
+			const char *relpath = fl->files[j].name;
+			size_t len = strlen(relpath);
+			if(len == 0 || relpath[len - 1] == '/')
+				continue;
+			const char *local_rel = relpath;
+			if(strncmp(local_rel, "usr/", 4) == 0) {
+				local_rel += 4;
+			}
+			char localpath[PATH_MAX];
+			snprintf(localpath, PATH_MAX, "/usr/local/%s", local_rel);
+			unlink(localpath);
+			/* also clean up original-path symlink */
+			char origpath[PATH_MAX];
+			snprintf(origpath, PATH_MAX, "/%s", relpath);
+			unlink(origpath);
+		}
+		/* clean up hardcoded dir symlinks */
+		static const char *check_dirs[] = {"usr/lib/", "usr/share/", "etc/", NULL};
+		for(const char **dir = check_dirs; *dir; dir++) {
+			char dst[PATH_MAX];
+			snprintf(dst, PATH_MAX, "/%s%s", *dir, oldpkg->name);
+			struct stat st;
+			if(lstat(dst, &st) == 0 && S_ISLNK(st.st_mode)) {
+				unlink(dst);
+			}
+		}
+	}
+
 	return err;
 }
 
