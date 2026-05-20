@@ -1,8 +1,8 @@
 pacman with --prefix support (per-package install prefix)
-=========================================================
+----
 
 Why this exists:
-  Windows lets you install every application to a different drive — C: for
+  Windows lets you install every application to a different dirs and so also drives if you want to — C: for
   one app, D: for another, E:\external for a third. Arch Linux (and most
   Linux distros) never had this. Everything must go under /, which means
   everything on one drive. You choose: fast expensive NVMe with limited
@@ -120,7 +120,7 @@ Who might want to try it:
 
 Full design documentation: agents/prefix-report.md
 Implementation plan:        agents/finalPlan.md
-Remaining work items:       agents/todo.md
+Work items:       agents/todo.md
 
 The agents/ directory contains the complete design history:
   plan.md              — original specification and requirements
@@ -136,6 +136,7 @@ design decision back to these documents. If something seems wrong, the
 paper trail shows whether it was considered, dismissed, or simply missed.
 
 
+=================================
 ALPM library overview & internals
 =================================
 
