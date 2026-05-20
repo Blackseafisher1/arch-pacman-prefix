@@ -44,6 +44,8 @@ Symlinks at original paths (`/usr/share/applications/`, `/usr/share/icons/`, `/u
 - Cache updates (`update-desktop-database`, `gtk-update-icon-cache`) may need manual run for immediate icon/MIME registration
 - Post-install scriptlets run at root, not prefix (rarely matters for user applications)
 - Reboot or relogin may be needed for icons to appear in menus
+- **Btrfs snapshots**: `--prefix` data lives on whatever drive/directory you choose. If you use btrfs snapshot rollback (snapper, Timeshift) on your root subvolume, prefixed files on a *different* subvolume or drive are **not** rolled back. Your system may be inconsistent after a rollback — apps in the prefix would reference libraries that no longer match. If you want rollback to work reliably, put your prefix on a **separate subvolume** and include it in your snapshot plan, or accept that rollback only covers root.
+- **Removable media not supported**: Do not use `--prefix` on USB drives, external SSDs, or any storage that may be disconnected. Symlinks at `/usr/bin/` etc. point to the prefix path — if that drive disappears, every symlink becomes a dead link and the system has dangling references. Only use persistent, always-mounted storage.
 
 ## Implementation
 
